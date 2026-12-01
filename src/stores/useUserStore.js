@@ -266,6 +266,23 @@ export const useUserStore = defineStore('user', () => {
         }
     }
 
+    // Nominate a user as an additional admin (keeps the nominating admin's access)
+    const nominateAdmin = async (id) => {
+        loading.value = true
+        error.value = null
+        try {
+            const { data } = await apiClient.post(API_ENDPOINTS.USERS.NOMINATE_ADMIN(id))
+            const index = users.value.findIndex(u => u.id === id)
+            if (index !== -1 && data.user) users.value[index] = data.user
+            return data
+        } catch (err) {
+            error.value = err.response?.data?.message || err.message || 'Failed to nominate admin'
+            throw err
+        } finally {
+            loading.value = false
+        }
+    }
+
     // Demote Admin to a regular user (access level: 'user')
     const demoteAdmin = async (id, accessLevel = 'user') => {
         loading.value = true
@@ -319,6 +336,7 @@ export const useUserStore = defineStore('user', () => {
         getUserPermissions,
         getCurrentAdmin,
         transferAdmin,
+        nominateAdmin,
         demoteAdmin,
         clearError
     }
