@@ -24,6 +24,7 @@ const API_ENDPOINTS = {
         AUDIT_TRAILS: (id) => `/users/${id}/audit-trails`,
         PERMISSIONS: (id) => `/users/${id}/permissions`,
         TRANSFER_ADMIN: '/users/transfer-admin',
+        DEMOTE_ADMIN: (id) => `/users/${id}/demote-admin`,
         CURRENT_ADMIN: '/users/current-admin',
     },
 
