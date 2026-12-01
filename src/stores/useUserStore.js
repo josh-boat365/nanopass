@@ -266,6 +266,23 @@ export const useUserStore = defineStore('user', () => {
         }
     }
 
+    // Demote Admin to a regular user (access level: 'user')
+    const demoteAdmin = async (id, accessLevel = 'user') => {
+        loading.value = true
+        error.value = null
+        try {
+            const { data } = await apiClient.post(API_ENDPOINTS.USERS.DEMOTE_ADMIN(id), { access_level: accessLevel })
+            const index = users.value.findIndex(u => u.id === id)
+            if (index !== -1 && data.user) users.value[index] = data.user
+            return data
+        } catch (err) {
+            error.value = err.response?.data?.message || err.message || 'Failed to demote admin'
+            throw err
+        } finally {
+            loading.value = false
+        }
+    }
+
     // Clear error
     const clearError = () => {
         error.value = null
@@ -302,6 +319,7 @@ export const useUserStore = defineStore('user', () => {
         getUserPermissions,
         getCurrentAdmin,
         transferAdmin,
+        demoteAdmin,
         clearError
     }
 });
