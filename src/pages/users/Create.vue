@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Shield,
   AlertTriangle,
+  KeyRound,
 } from "lucide-vue-next";
 import BaseLayout from "@/layouts/AppLayout.vue";
 import { storeToRefs } from "pinia";
@@ -26,6 +27,8 @@ const showAddModal = ref(false);
 const showEditModal = ref(false);
 const showDeleteModal = ref(false);
 const showTransferAdminModal = ref(false);
+const showDemoteModal = ref(false);
+const showDemoteConfirmModal = ref(false);
 const showPasswordFields = ref({});
 const selectedUser = ref(null);
 const searchQuery = ref("");
@@ -39,6 +42,12 @@ const itemsPerPageOptions = [10, 25, 50, 100];
 const currentAdmin = ref(null);
 const selectedNewAdmin = ref(null);
 const transferringAdmin = ref(false);
+
+// Demote admin state
+const demoteTarget = ref(null);
+const demoteAccessLevel = ref("user");
+const demoting = ref(false);
+const demoteAccessOptions = [{ value: "user", label: "Normal User" }];
 
 // Form data
 const formData = ref({
@@ -370,6 +379,71 @@ const deleteUser = async () => {
   }
 };
 
+// ========================================
+// DEMOTE ADMIN FUNCTIONS
+// ========================================
+
+// A row can be demoted only if it is an admin and not the logged-in user
+const canDemote = (u) => !!u.admin && u.id !== user.value?.id;
+
+// Step 1: open the modal to choose the access level
+const openDemoteModal = (userToDemote) => {
+  demoteTarget.value = userToDemote;
+  demoteAccessLevel.value = "user";
+  successMessage.value = "";
+  userStore.clearError();
+  showDemoteModal.value = true;
+};
+
+const closeDemoteModal = () => {
+  showDemoteModal.value = false;
+  demoteTarget.value = null;
+  demoteAccessLevel.value = "user";
+  userStore.clearError();
+};
+
+// Step 2: continue from the selection modal to the confirmation modal
+const continueToDemoteConfirm = () => {
+  if (!demoteAccessLevel.value) {
+    showError("Please select an access level.");
+    return;
+  }
+  showDemoteModal.value = false;
+  showDemoteConfirmModal.value = true;
+};
+
+const closeDemoteConfirmModal = () => {
+  showDemoteConfirmModal.value = false;
+  showDemoteModal.value = false;
+  demoteTarget.value = null;
+  demoteAccessLevel.value = "user";
+  userStore.clearError();
+};
+
+// Step 3: confirmed, call the API
+const confirmDemote = async () => {
+  if (!demoteTarget.value) return;
+
+  try {
+    demoting.value = true;
+    userStore.clearError();
+
+    await userStore.demoteAdmin(demoteTarget.value.id, demoteAccessLevel.value);
+    success("Admin privileges removed successfully!");
+    await loadUsers();
+
+    setTimeout(() => {
+      closeDemoteConfirmModal();
+    }, 1000);
+  } catch (err) {
+    showError(
+      err.response?.data?.message || err.message || "Failed to demote user",
+    );
+  } finally {
+    demoting.value = false;
+  }
+};
+
 // Mask password for display (not needed since passwords aren't displayed in list)
 const maskPassword = (password) => {
   return password ? "*".repeat(Math.max(password.length, 3)) : "";
@@ -483,7 +557,14 @@ const handleTransferAdmin = async () => {
 
       <!-- Global Error Message -->
       <div
-        v-if="error && !showAddModal && !showEditModal && !showDeleteModal"
+        v-if="
+          error &&
+          !showAddModal &&
+          !showEditModal &&
+          !showDeleteModal &&
+          !showDemoteModal &&
+          !showDemoteConfirmModal
+        "
         class="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg"
       >
         <p class="text-sm text-red-600">{{ error }}</p>
@@ -607,6 +688,15 @@ const handleTransferAdmin = async () => {
                     >
                       <Edit2 class="h-4 w-4" />
                       <span class="hidden sm:inline">Edit</span>
+                    </button>
+                    <button
+                      v-if="canDemote(user)"
+                      @click="openDemoteModal(user)"
+                      title="Remove admin privileges"
+                      class="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 text-xs sm:text-sm text-amber-600 hover:bg-amber-50 rounded-md transition-colors"
+                    >
+                      <KeyRound class="h-4 w-4" />
+                      <span class="hidden sm:inline">Demote</span>
                     </button>
                     <button
                       @click="openDeleteModal(user)"
@@ -1211,6 +1301,179 @@ const handleTransferAdmin = async () => {
           >
             <Loader2 v-if="transferringAdmin" class="h-4 w-4 animate-spin" />
             {{ transferringAdmin ? "Transferring..." : "Transfer Admin" }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Demote Admin: Select Access Level Modal -->
+    <div
+      v-if="showDemoteModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-2 sm:p-4"
+    >
+      <div
+        class="relative w-full max-w-xs sm:max-w-md rounded-lg bg-white shadow-xl"
+      >
+        <!-- Modal Header -->
+        <div class="border-b px-4 sm:px-6 py-4">
+          <h2
+            class="text-lg font-semibold text-gray-900 flex items-center gap-2"
+          >
+            <KeyRound class="h-5 w-5 text-amber-600" />
+            Change Access Level
+          </h2>
+        </div>
+
+        <!-- Error Message -->
+        <div
+          v-if="error"
+          class="mx-2 sm:mx-4 md:mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded-lg"
+        >
+          <p class="text-sm text-red-600">{{ error }}</p>
+        </div>
+
+        <!-- Target User Info -->
+        <div
+          class="mx-2 sm:mx-4 md:mx-6 mt-4 p-3 bg-gray-50 border border-gray-200 rounded-lg"
+        >
+          <p class="text-xs text-gray-500 mb-1">User</p>
+          <p class="text-sm font-medium text-gray-900">
+            {{ demoteTarget ? getUserDisplayName(demoteTarget) : "" }}
+            <span v-if="demoteTarget?.username" class="text-gray-500 font-normal">
+              ({{ demoteTarget.username }})
+            </span>
+          </p>
+          <p class="text-xs text-gray-500 mt-2">
+            Current access:
+            <span class="font-medium text-red-700">Admin</span>
+          </p>
+        </div>
+
+        <!-- Modal Body -->
+        <div class="px-2 sm:px-4 md:px-6 py-4">
+          <label
+            for="demote-access-level"
+            class="block text-sm font-medium text-gray-900 mb-2"
+          >
+            New Access Level *
+          </label>
+          <select
+            id="demote-access-level"
+            v-model="demoteAccessLevel"
+            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent"
+          >
+            <option
+              v-for="option in demoteAccessOptions"
+              :key="option.value"
+              :value="option.value"
+            >
+              {{ option.label }}
+            </option>
+          </select>
+          <p class="mt-2 text-xs text-gray-500">
+            The selected user will lose admin privileges and will no longer be
+            able to manage users or system settings.
+          </p>
+        </div>
+
+        <!-- Modal Footer -->
+        <div
+          class="border-t px-2 sm:px-4 md:px-6 py-4 flex gap-2 sm:gap-3 justify-end flex-wrap"
+        >
+          <button
+            @click="closeDemoteModal"
+            class="px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200 focus:outline-none focus:ring-2 focus:ring-gray-300"
+          >
+            Cancel
+          </button>
+          <button
+            @click="continueToDemoteConfirm"
+            :disabled="!demoteAccessLevel"
+            class="px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-white bg-amber-600 rounded-md hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-600 disabled:opacity-50"
+          >
+            Continue
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Demote Admin: Confirm Modal -->
+    <div
+      v-if="showDemoteConfirmModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-2 sm:p-4"
+    >
+      <div
+        class="relative w-full max-w-xs sm:max-w-md rounded-lg bg-white shadow-xl"
+      >
+        <!-- Modal Header -->
+        <div class="border-b px-4 sm:px-6 py-4">
+          <h2
+            class="text-lg font-semibold text-gray-900 flex items-center gap-2"
+          >
+            <AlertTriangle class="h-5 w-5 text-amber-600" />
+            Confirm Access Change
+          </h2>
+        </div>
+
+        <!-- Error Message -->
+        <div
+          v-if="error"
+          class="mx-2 sm:mx-4 md:mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded-lg"
+        >
+          <p class="text-sm text-red-600">{{ error }}</p>
+        </div>
+
+        <!-- Success Message -->
+        <div
+          v-if="successMessage"
+          class="mx-2 sm:mx-4 md:mx-6 mt-4 p-3 bg-green-50 border border-green-200 rounded-lg"
+        >
+          <p class="text-sm text-green-600">{{ successMessage }}</p>
+        </div>
+
+        <!-- Warning -->
+        <div class="px-2 sm:px-4 md:px-6 py-4">
+          <p class="text-xs sm:text-sm text-gray-600">
+            Are you sure you want to change
+            <span class="font-semibold text-gray-900">{{
+              demoteTarget ? getUserDisplayName(demoteTarget) : ""
+            }}</span>
+            from <span class="font-semibold text-red-700">Admin</span> to
+            <span class="font-semibold text-green-700">{{
+              demoteAccessOptions.find((o) => o.value === demoteAccessLevel)
+                ?.label
+            }}</span
+            >?
+          </p>
+          <div
+            class="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2"
+          >
+            <AlertTriangle class="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
+            <p class="text-xs text-amber-800">
+              This user will be <strong>logged out immediately</strong> and must
+              log in again. This action cannot be undone from this screen.
+            </p>
+          </div>
+        </div>
+
+        <!-- Modal Footer -->
+        <div
+          class="border-t px-2 sm:px-4 md:px-6 py-4 flex gap-2 sm:gap-3 justify-end flex-wrap"
+        >
+          <button
+            @click="closeDemoteConfirmModal"
+            :disabled="demoting"
+            class="px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200 focus:outline-none focus:ring-2 focus:ring-gray-300 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            @click="confirmDemote"
+            :disabled="demoting"
+            class="px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-white bg-amber-600 rounded-md hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-600 disabled:opacity-50 inline-flex items-center gap-2"
+          >
+            <Loader2 v-if="demoting" class="h-4 w-4 animate-spin" />
+            {{ demoting ? "Updating..." : "Confirm" }}
           </button>
         </div>
       </div>
