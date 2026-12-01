@@ -12,6 +12,7 @@ import {
   Shield,
   AlertTriangle,
   KeyRound,
+  UserPlus,
 } from "lucide-vue-next";
 import BaseLayout from "@/layouts/AppLayout.vue";
 import { storeToRefs } from "pinia";
@@ -29,6 +30,9 @@ const showDeleteModal = ref(false);
 const showTransferAdminModal = ref(false);
 const showDemoteModal = ref(false);
 const showDemoteConfirmModal = ref(false);
+const showNominateModal = ref(false);
+const nominateTarget = ref(null);
+const nominating = ref(false);
 const showPasswordFields = ref({});
 const selectedUser = ref(null);
 const searchQuery = ref("");
@@ -380,6 +384,49 @@ const deleteUser = async () => {
 };
 
 // ========================================
+// NOMINATE ADMIN FUNCTIONS
+// ========================================
+
+// Only non-admin rows can be nominated
+const canNominate = (u) => !u.admin;
+
+const openNominateModal = (userToNominate) => {
+  nominateTarget.value = userToNominate;
+  successMessage.value = "";
+  userStore.clearError();
+  showNominateModal.value = true;
+};
+
+const closeNominateModal = () => {
+  showNominateModal.value = false;
+  nominateTarget.value = null;
+  userStore.clearError();
+};
+
+const confirmNominate = async () => {
+  if (!nominateTarget.value) return;
+
+  try {
+    nominating.value = true;
+    userStore.clearError();
+
+    await userStore.nominateAdmin(nominateTarget.value.id);
+    success("User nominated as admin successfully!");
+    await loadUsers();
+
+    setTimeout(() => {
+      closeNominateModal();
+    }, 1000);
+  } catch (err) {
+    showError(
+      err.response?.data?.message || err.message || "Failed to nominate admin",
+    );
+  } finally {
+    nominating.value = false;
+  }
+};
+
+// ========================================
 // DEMOTE ADMIN FUNCTIONS
 // ========================================
 
@@ -563,7 +610,8 @@ const handleTransferAdmin = async () => {
           !showEditModal &&
           !showDeleteModal &&
           !showDemoteModal &&
-          !showDemoteConfirmModal
+          !showDemoteConfirmModal &&
+          !showNominateModal
         "
         class="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg"
       >
@@ -688,6 +736,15 @@ const handleTransferAdmin = async () => {
                     >
                       <Edit2 class="h-4 w-4" />
                       <span class="hidden sm:inline">Edit</span>
+                    </button>
+                    <button
+                      v-if="canNominate(user)"
+                      @click="openNominateModal(user)"
+                      title="Nominate as admin"
+                      class="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 text-xs sm:text-sm text-green-700 hover:bg-green-50 rounded-md transition-colors"
+                    >
+                      <UserPlus class="h-4 w-4" />
+                      <span class="hidden sm:inline">Nominate</span>
                     </button>
                     <button
                       v-if="canDemote(user)"
@@ -1124,8 +1181,8 @@ const handleTransferAdmin = async () => {
             <div class="flex items-start gap-2">
               <Shield class="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
               <p class="text-xs text-amber-800">
-                This user is the current admin. Admin privileges can only be
-                transferred using the "Transfer Admin" feature.
+                This user is an admin. Admin privileges can be removed with the
+                "Demote" action or passed on with "Transfer Admin".
               </p>
             </div>
           </div>
@@ -1257,9 +1314,7 @@ const handleTransferAdmin = async () => {
         >
           <p class="text-xs text-gray-500 mb-1">Current Admin</p>
           <p class="text-sm font-medium text-gray-900">
-            {{ currentAdmin?.username || user?.username }} ({{
-              currentAdmin?.email || user?.email
-            }})
+            {{ user?.username }} ({{ user?.email }})
           </p>
         </div>
 
@@ -1301,6 +1356,75 @@ const handleTransferAdmin = async () => {
           >
             <Loader2 v-if="transferringAdmin" class="h-4 w-4 animate-spin" />
             {{ transferringAdmin ? "Transferring..." : "Transfer Admin" }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Nominate Admin: Confirm Modal -->
+    <div
+      v-if="showNominateModal"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-2 sm:p-4"
+    >
+      <div
+        class="relative w-full max-w-xs sm:max-w-md rounded-lg bg-white shadow-xl"
+      >
+        <!-- Modal Header -->
+        <div class="border-b px-4 sm:px-6 py-4">
+          <h2
+            class="text-lg font-semibold text-gray-900 flex items-center gap-2"
+          >
+            <UserPlus class="h-5 w-5 text-green-700" />
+            Nominate as Admin
+          </h2>
+        </div>
+
+        <!-- Error Message -->
+        <div
+          v-if="error"
+          class="mx-2 sm:mx-4 md:mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded-lg"
+        >
+          <p class="text-sm text-red-600">{{ error }}</p>
+        </div>
+
+        <!-- Body -->
+        <div class="px-2 sm:px-4 md:px-6 py-4">
+          <p class="text-xs sm:text-sm text-gray-600">
+            Are you sure you want to make
+            <span class="font-semibold text-gray-900">{{
+              nominateTarget ? getUserDisplayName(nominateTarget) : ""
+            }}</span>
+            an admin?
+          </p>
+          <div
+            class="mt-4 p-3 bg-gray-50 border border-gray-200 rounded-lg flex items-start gap-2"
+          >
+            <Shield class="h-4 w-4 text-gray-500 mt-0.5 shrink-0" />
+            <p class="text-xs text-gray-700">
+              The new admin will have full admin access. Your own admin access
+              is not affected.
+            </p>
+          </div>
+        </div>
+
+        <!-- Modal Footer -->
+        <div
+          class="border-t px-2 sm:px-4 md:px-6 py-4 flex gap-2 sm:gap-3 justify-end flex-wrap"
+        >
+          <button
+            @click="closeNominateModal"
+            :disabled="nominating"
+            class="px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200 focus:outline-none focus:ring-2 focus:ring-gray-300 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            @click="confirmNominate"
+            :disabled="nominating"
+            class="px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-white bg-green-700 rounded-md hover:bg-green-800 focus:outline-none focus:ring-2 focus:ring-green-700 disabled:opacity-50 inline-flex items-center gap-2"
+          >
+            <Loader2 v-if="nominating" class="h-4 w-4 animate-spin" />
+            {{ nominating ? "Nominating..." : "Nominate" }}
           </button>
         </div>
       </div>
